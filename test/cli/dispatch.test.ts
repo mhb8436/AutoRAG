@@ -59,6 +59,21 @@ describe("parseArgs", () => {
 		expect(parsed.flags.method).toBe("parsed");
 	});
 
+	it("treats --closed-network as a boolean flag", () => {
+		const parsed = parseArgs([
+			"init",
+			"--closed-network",
+			"--model-provider",
+			"ollama",
+			"--model-id",
+			"qwen2.5:1.5b",
+		]);
+		if ("error" in parsed) throw new Error(parsed.error);
+		expect(parsed.flags["closed-network"]).toBe(true);
+		expect(parsed.flags["model-provider"]).toBe("ollama");
+		expect(parsed.flags["model-id"]).toBe("qwen2.5:1.5b");
+	});
+
 	it("parses boolean and value flags", () => {
 		const parsed = parseArgs(["refresh", "--force", "--config", "a.json", "--json"]);
 		if ("error" in parsed) throw new Error(parsed.error);

@@ -40,6 +40,7 @@ const BOOLEAN_FLAGS = new Set([
 	"mirrors",
 	"raw",
 	"images-only",
+	"closed-network",
 ]);
 const VALUE_FLAGS = new Set([
 	"config",
