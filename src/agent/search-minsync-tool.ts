@@ -35,7 +35,7 @@ export function createSearchMinSyncDocumentsTool(
 		name: SEARCH_MINSYNC_DOCUMENTS_TOOL_NAME,
 		label: "Search MinSync Documents",
 		description:
-			"Search parsed document mirrors with MinSync semantic vector retrieval. Use for conceptual and meaning-based search.",
+			"Search parsed document mirrors with MinSync semantic vector retrieval. Use for conceptual and meaning-based search. Call before asserting or denying corpus facts that need semantic lookup, and cite printed `[eN]` ids in the final answer for every fact taken from the results.",
 		parameters: searchMinSyncSchema,
 		async execute(_toolCallId, params, signal): Promise<AgentToolResult<SearchMinSyncDocumentsDetails>> {
 			if (params.query.trim().length === 0) {

@@ -60,7 +60,7 @@ export function createSearchAllDocumentsTool(
 		name: SEARCH_ALL_DOCUMENTS_TOOL_NAME,
 		label: "Search All Documents",
 		description:
-			"Search across all configured retrieval methods (posix, MinSync, datasources) and return every distinct chunk they found, with only pure duplicates removed. This is the exhaustive retrieval surface: one call can return many candidates, including several passages of the same document, so judge the evidence yourself rather than assuming it was pre-filtered. Authority is server-configured; tool arguments can only provide query, topK, an optional narrowing scope, and an optional since/until time window. A time window only narrows: methods that cannot date a result exclude it and are reported, never passed through as in range.",
+			"Search across all configured retrieval methods (posix, MinSync, datasources) and return every distinct chunk they found, with only pure duplicates removed. This is the exhaustive retrieval surface: one call can return many candidates, including several passages of the same document, so judge the evidence yourself rather than assuming it was pre-filtered. Call this (or another retrieval tool) before asserting or denying facts about the user's records, and cite printed `[eN]` ids in the final answer for every corpus fact taken from the results. Authority is server-configured; tool arguments can only provide query, topK, an optional narrowing scope, and an optional since/until time window. A time window only narrows: methods that cannot date a result exclude it and are reported, never passed through as in range.",
 		parameters: searchAllSchema,
 		async execute(_toolCallId, params, signal): Promise<AgentToolResult<SearchAllDocumentsDetails>> {
 			const query = params.query.trim();

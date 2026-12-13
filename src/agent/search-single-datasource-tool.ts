@@ -124,6 +124,7 @@ function createTool(
 			return (
 				`Search only the "${spec.datasourceId}" datasource connection: ${spec.description} ` +
 				`This tool spawns only this connection's CLIs and returns only this connection's hits.${scopeLine}${filterDescription(spec)} ` +
+				`Cite printed \`[eN]\` ids in the final answer for every corpus fact taken from these results. ` +
 				`Authority is server-configured; tool arguments can only provide query, topK, an optional narrowing scope${filterClause}, and an optional since/until time window.`
 			);
 		},
