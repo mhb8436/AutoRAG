@@ -166,6 +166,16 @@ reasoning, thinking, and compat settings are kept. Only an id outside the
 catalog (private proxy, Ollama, LiteLLM) gets a generic text model with a 128k
 context window unless those fields are declared.
 
+For a closed network (no outbound install/search), prefer
+`autorag init --closed-network` with an explicit `--config` / `AUTORAG_CONFIG`.
+That writes `webSearch.enabled=false`, `minSync.autoInstall=false`,
+`filee.enabled=false`, `filee.autoInstall=false`, `queryDecomposition=false`,
+and `jev.backend=sllm`. Still set `model.baseUrl` (and matching
+`jev.sllm.model`) for the local OpenAI-compatible endpoint (for example Ollama
+loopback), and set `AUTORAG_NO_UPDATE_CHECK=1` plus `AUTORAG_AUTH_MODE=environment`
+in the shell. Pre-stage `minsync` and model weights; do not re-enable
+`autoInstall` to pull from GitHub.
+
 Use `--force` only when intentionally replacing an existing config, and target it
 with an explicit path (`--config` or `AUTORAG_CONFIG`); `--force` refuses to
 replace the implicit `~/.autorag/config.json`. Legacy cwd

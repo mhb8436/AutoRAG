@@ -77,6 +77,7 @@ Writes the config (default `~/.autorag/config.json`) for a local collection. An 
 | `--embedder-timeout-ms <n>` | integer > 0 | — | Per-request timeout |
 | `--embedder-batch-size <n>` | integer > 0 | — | Embedding batch size |
 | `--minsync-max-chunk-size <n>` | integer > 0 | MinSync default | MinSync chunk size limit |
+| `--closed-network` | boolean | off | Closed-network profile tokens: `webSearch.enabled=false`, `minSync.autoInstall=false`, `filee.enabled=false` + `filee.autoInstall=false`, `queryDecomposition=false`, `jev.backend=sllm` (copies `--model-*` into `jev.sllm.model` when set). Does not set `model.baseUrl`; add the local endpoint in config afterward |
 | `--force` | boolean | off | Replace an existing config |
 
 **`--force` rules:** a plain `autorag init` never overwrites an existing config. `--force` replaces an existing config **only when the path is explicit** (`--config` or `AUTORAG_CONFIG`); against the implicit home config it refuses with `Refusing to overwrite existing config ... without an explicit config path`. To reconfigure in place, pass `--config`, or delete the file first.

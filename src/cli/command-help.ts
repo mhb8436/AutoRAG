@@ -44,6 +44,8 @@ const COMMAND_USAGE: Readonly<Record<Exclude<CommandName, "lite">, string>> = {
 		"  --embedder-timeout-ms <n>     Per-request timeout in ms",
 		"  --embedder-batch-size <n>     Embedding batch size",
 		"  --minsync-max-chunk-size <n>  MinSync chunk size limit",
+		"  --closed-network              Closed-network profile: webSearch off, autoInstall",
+		"                                off, queryDecomposition false, jev.backend sllm",
 		"  --force                       Replace an existing config (explicit path only)",
 	]),
 	setup: usage([
