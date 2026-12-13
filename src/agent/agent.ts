@@ -125,7 +125,13 @@ import type {
 } from "../retrieval/types.ts";
 import { executeWebSearch } from "../web/search/index.ts";
 import { type ModelNativeSearchAuth, modelNativeAuthFromAgentModel } from "../web/search/model-auth.ts";
-import { citedChunkKey, citedChunks, deriveResultsFromAnswer } from "./answer-citations.ts";
+import {
+	applyUncitedEvidenceSafetyNet,
+	citedChunkKey,
+	citedChunks,
+	deriveResultsFromAnswer,
+	UNCITE_SAFETY_NET_DIAGNOSTIC_CODE,
+} from "./answer-citations.ts";
 import {
 	ANSWER_DELIVERABLE_DELTA_RULE,
 	ANSWER_IMAGE_DELTA_RULE,
@@ -2407,10 +2413,13 @@ export class AutoRAGAgent {
 			numbers: this.citationNumbers,
 			...(excludedChunks !== undefined ? { excludedChunks } : {}),
 		});
-		// The answer is derived after the turn's last session event: persist its new numbers and queries now.
+		const finalized = applyUncitedEvidenceSafetyNet(derived, text, this.evidenceLedger, {
+			...options,
+			numbers: this.citationNumbers,
+		});
 		this.citationNumbers.flush();
 		this.conversationQueries.flush();
-		this.routingDiagnostics.push(...derived.diagnostics);
+		this.routingDiagnostics.push(...finalized.diagnostics);
 		if (excludedChunks !== undefined) {
 			this.routingDiagnostics.push({
 				code: "citation-irrelevant",
@@ -2419,7 +2428,7 @@ export class AutoRAGAgent {
 				source: "agent",
 			});
 		}
-		return derived.details;
+		return finalized.details;
 	}
 
 	/** How the revision tool reads citations: against this run's evidence, and as the numbers the caller is shown. */
@@ -2956,11 +2965,10 @@ export class AutoRAGAgent {
 						transcript,
 					);
 					if (extraReport !== undefined) captured = await this.deriveAnswer(extraReport);
-					// An `extra` turn that looked facts up with a search, datasource, or
-					// web tool and cited them did retrieve evidence, so it feeds
-					// retrieval memory exactly like a local run; a pure-knowledge answer
-					// or an action report that cites nothing stays isolated.
-					isolatedRun = captured === undefined || captured.mapping.length === 0;
+					isolatedRun =
+						captured === undefined ||
+						captured.mapping.length === 0 ||
+						this.routingDiagnostics.some((diagnostic) => diagnostic.code === UNCITE_SAFETY_NET_DIAGNOSTIC_CODE);
 					return;
 				}
 				const steered = (): boolean => this.interactive.steers.length > 0;
@@ -3173,18 +3181,20 @@ export class AutoRAGAgent {
 				return response;
 			}
 			const componentDiagnostics = this.collectComponentDiagnostics();
+			const uncitedSafetyNet = componentDiagnostics.some(
+				(diagnostic) => diagnostic.code === UNCITE_SAFETY_NET_DIAGNOSTIC_CODE,
+			);
+			const skipCuratedMemory = isolatedRun || uncitedSafetyNet;
 			const recorded = recordStructuredResultsSession(
 				sessionId,
 				trimmedQuery,
 				captured,
 				this.memory,
 				componentDiagnostics,
-				{ isolateMemory: isolatedRun },
+				{ isolateMemory: skipCuratedMemory },
 			);
-			// A config or organize report, or an extra turn that cited no evidence,
-			// is not retrieved evidence.
 			let memoryDiagnostic: SearchDocumentDiagnostic | undefined;
-			if (!isolatedRun) {
+			if (!skipCuratedMemory) {
 				if (pendingEvidence !== undefined) {
 					const pending = await pendingEvidence;
 					memoryDiagnostic = pending === undefined ? undefined : this.commitJudgedEvidence(pending);
@@ -3192,7 +3202,7 @@ export class AutoRAGAgent {
 					memoryDiagnostic = await this.recordJudgedEvidence(sessionId, trimmedQuery, captured);
 				}
 			}
-			const rankingDiagnostic = isolatedRun ? undefined : await this.persistRankingRun(captured);
+			const rankingDiagnostic = skipCuratedMemory ? undefined : await this.persistRankingRun(captured);
 			const extraDiagnostics = [memoryDiagnostic, rankingDiagnostic].filter(
 				(diagnostic): diagnostic is SearchDocumentDiagnostic => diagnostic !== undefined,
 			);

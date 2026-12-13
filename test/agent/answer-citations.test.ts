@@ -2,7 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { deriveResultsFromAnswer } from "../../src/agent/answer-citations.ts";
+import {
+	applyUncitedEvidenceSafetyNet,
+	citedChunkKey,
+	deriveResultsFromAnswer,
+	UNCITE_SAFETY_NET_DIAGNOSTIC_CODE,
+	UNCITE_SAFETY_NET_MAX_SOURCES,
+} from "../../src/agent/answer-citations.ts";
 import { CitationNumbers } from "../../src/agent/citation-numbers.ts";
 import { answerMarkers } from "../../src/agent/citations.ts";
 import { EvidenceLedger } from "../../src/agent/evidence-ledger.ts";
@@ -383,5 +389,97 @@ describe("structured evidence location (#1692)", () => {
 
 		expect(wrong.diagnostics.map((d) => d.code)).toContain("line-reference-unverified");
 		expect(right.diagnostics.map((d) => d.code)).not.toContain("line-reference-unverified");
+	});
+});
+
+describe("applyUncitedEvidenceSafetyNet", () => {
+	it("promotes ledger sources into results when the answer has no citation markers", () => {
+		const ledger = new EvidenceLedger();
+		ledger.register({ method: "baseline", source: "/docs/refund-policy.md", content: "REFUND-VIP-7742" });
+		ledger.register({ method: "baseline", source: "/docs/other.md", content: "unrelated" });
+		const answer = "The VIP refund code could not be found in the available documents.";
+		const derived = deriveResultsFromAnswer(answer, ledger, denyLocal());
+		expect(derived.details.results).toEqual([]);
+
+		const finalized = applyUncitedEvidenceSafetyNet(derived, answer, ledger, denyLocal());
+
+		expect(finalized.details.answer).toBe(answer);
+		expect(finalized.details.results.map((result) => result.title)).toEqual(["refund-policy.md", "other.md"]);
+		expect(finalized.details.results.map((result) => result.summary)).toEqual(["", ""]);
+		expect(finalized.details.mapping.map((entry) => entry.source)).toEqual([
+			"/docs/refund-policy.md",
+			"/docs/other.md",
+		]);
+		expect(finalized.details.mapping.map((entry) => entry.method)).toEqual(["baseline", "baseline"]);
+		expect(finalized.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([UNCITE_SAFETY_NET_DIAGNOSTIC_CODE]);
+		expect(finalized.diagnostics[0]?.severity).toBe("warning");
+	});
+
+	it("leaves cited answers unchanged", () => {
+		const ledger = new EvidenceLedger();
+		const id = ledger.register({ method: "bm25", source: "/docs/a.txt", content: "alpha" });
+		const derived = deriveResultsFromAnswer(`Alpha ${cite(id)}.`, ledger, denyLocal());
+		const finalized = applyUncitedEvidenceSafetyNet(derived, `Alpha ${cite(id)}.`, ledger, denyLocal());
+		expect(finalized).toBe(derived);
+		expect(finalized.diagnostics.map((diagnostic) => diagnostic.code)).not.toContain(
+			UNCITE_SAFETY_NET_DIAGNOSTIC_CODE,
+		);
+	});
+
+	it("does not promote when resolvable citations were excluded from results", () => {
+		const ledger = new EvidenceLedger();
+		const id = ledger.register({ method: "bm25", source: "/docs/a.txt", content: "alpha" });
+		const text = `Alpha ${cite(id)}.`;
+		const derived = deriveResultsFromAnswer(text, ledger, {
+			...denyLocal(),
+			excludedChunks: new Set([citedChunkKey({ source: "/docs/a.txt", content: "alpha" })]),
+		});
+		expect(derived.details.results).toEqual([]);
+		const finalized = applyUncitedEvidenceSafetyNet(derived, text, ledger, denyLocal());
+		expect(finalized).toBe(derived);
+		expect(finalized.diagnostics.map((diagnostic) => diagnostic.code)).not.toContain(
+			UNCITE_SAFETY_NET_DIAGNOSTIC_CODE,
+		);
+	});
+
+	it("does not invent answer citations when promoting", () => {
+		const ledger = new EvidenceLedger();
+		ledger.register({ method: "baseline", source: "/docs/a.txt", content: "alpha" });
+		const answer = "alpha is present";
+		const derived = deriveResultsFromAnswer(answer, ledger, denyLocal());
+		const finalized = applyUncitedEvidenceSafetyNet(derived, answer, ledger, denyLocal());
+		expect(finalized.details.answer).toBe(answer);
+		expect(finalized.details.answer).not.toMatch(/\[\d+\]/u);
+		expect(finalized.details.results).toHaveLength(1);
+	});
+
+	it("caps promoted sources and prefers shown ledger entries", () => {
+		const ledger = new EvidenceLedger();
+		const ids: string[] = [];
+		for (let index = 0; index < UNCITE_SAFETY_NET_MAX_SOURCES + 3; index++) {
+			ids.push(ledger.register({ method: "baseline", source: `/docs/s${index}.txt`, content: `c${index}` }));
+		}
+		const shownId = ids[UNCITE_SAFETY_NET_MAX_SOURCES + 1];
+		expect(shownId).toBeDefined();
+		ledger.markShown(shownId!);
+		const answer = "no markers";
+		const derived = deriveResultsFromAnswer(answer, ledger, denyLocal());
+		const finalized = applyUncitedEvidenceSafetyNet(derived, answer, ledger, denyLocal());
+		expect(finalized.details.results).toHaveLength(UNCITE_SAFETY_NET_MAX_SOURCES);
+		expect(finalized.details.mapping[0]?.source).toBe(`/docs/s${UNCITE_SAFETY_NET_MAX_SOURCES + 1}.txt`);
+	});
+
+	it("keeps citation-without-result and still promotes when markers matched nothing", () => {
+		const ledger = new EvidenceLedger();
+		ledger.register({ method: "baseline", source: "/docs/a.txt", content: "alpha" });
+		const answer = "Missing [e99].";
+		const derived = deriveResultsFromAnswer(answer, ledger, denyLocal());
+		expect(derived.diagnostics.map((diagnostic) => diagnostic.code)).toContain("citation-without-result");
+		const finalized = applyUncitedEvidenceSafetyNet(derived, answer, ledger, denyLocal());
+		expect(finalized.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+			"citation-without-result",
+			UNCITE_SAFETY_NET_DIAGNOSTIC_CODE,
+		]);
+		expect(finalized.details.mapping.map((entry) => entry.source)).toEqual(["/docs/a.txt"]);
 	});
 });
