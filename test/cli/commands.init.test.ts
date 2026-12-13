@@ -63,6 +63,53 @@ describe("runInit", () => {
 		expect(config.model).toEqual({ provider: "test-provider", id: "single-agent" });
 	});
 
+	it("writes closed-network profile config tokens", async () => {
+		const code = await runInit(
+			makeCtx({
+				flags: {
+					"closed-network": true,
+					"model-provider": "ollama",
+					"model-id": "qwen3:8b",
+					"embedder-id": "none",
+				},
+			}),
+		);
+		expect(code).toBe(0);
+		const config = JSON.parse(readFileSync(homeConfigPath(), "utf8"));
+		expect(config.webSearch).toEqual({ enabled: false });
+		expect(config.queryDecomposition).toBe(false);
+		expect(config.filee).toEqual({ enabled: false, autoInstall: false });
+		expect(config.minSync?.autoInstall).toBe(false);
+		expect(config.minSync?.embedder).toEqual({ id: "none" });
+		expect(config.jev).toEqual({
+			backend: "sllm",
+			sllm: { model: { provider: "ollama", id: "qwen3:8b" } },
+		});
+		expect(config.model).toEqual({ provider: "ollama", id: "qwen3:8b" });
+		const resolved = resolveConfig({
+			flags: { config: homeConfigPath() },
+			env: { HOME: process.env.HOME },
+			cwd: root,
+		});
+		expect(resolved.webSearch).toEqual({ enabled: false });
+		expect(resolved.queryDecomposition).toBe(false);
+		expect(resolved.filee).toEqual({ enabled: false, autoInstall: false });
+		expect(resolved.minSync?.autoInstall).toBe(false);
+		expect(resolved.jev?.backend).toBe("sllm");
+		expect(buildAgentOptions(resolved).webSearch).toBe(false);
+		expect(buildAgentOptions(resolved).filee).toBe(false);
+	});
+
+	it("writes closed-network jev.backend without inventing a model", async () => {
+		const code = await runInit(makeCtx({ flags: { "closed-network": true } }));
+		expect(code).toBe(0);
+		const config = JSON.parse(readFileSync(homeConfigPath(), "utf8"));
+		expect(config.jev).toEqual({ backend: "sllm" });
+		expect(config.model).toBeUndefined();
+		expect(config.webSearch).toEqual({ enabled: false });
+		expect(config.minSync?.autoInstall).toBe(false);
+	});
+
 	it("does not write private model defaults without model flags", async () => {
 		const code = await runInit(makeCtx());
 

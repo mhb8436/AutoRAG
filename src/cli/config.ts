@@ -3044,6 +3044,8 @@ export function writeDefaultConfig(
 	if (partial.rerank !== undefined) full.rerank = partial.rerank;
 	if (partial.jev !== undefined) full.jev = partial.jev;
 	if (partial.queryDecomposition !== undefined) full.queryDecomposition = partial.queryDecomposition;
+	if (partial.webSearch !== undefined) full.webSearch = partial.webSearch;
+	if (partial.filee !== undefined) full.filee = partial.filee;
 	mkdirSync(dirname(path), { recursive: true });
 	const contents = `${JSON.stringify(full, null, 2)}\n`;
 	const lock = acquireConfigWriteLock(path);

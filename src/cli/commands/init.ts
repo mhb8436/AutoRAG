@@ -106,6 +106,10 @@ export async function runInit(ctx: CommandContext): Promise<number> {
 		throw error;
 	}
 
+	if (flags["closed-network"] === true) {
+		Object.assign(partial, applyClosedNetworkInitPartial(partial));
+	}
+
 	const resolvedPath = resolveConfigPath({ flags, cwd: ctx.cwd });
 	const migratingLegacy =
 		!resolvedPath.explicit &&
@@ -159,6 +163,23 @@ export async function runInit(ctx: CommandContext): Promise<number> {
 		ctx.stdout(`Wrote ${resolvedPath.configPath}.`);
 	}
 	return 0;
+}
+
+export function applyClosedNetworkInitPartial(partial: Partial<CliConfig>): Partial<CliConfig> {
+	return {
+		webSearch: { enabled: false },
+		queryDecomposition: false,
+		filee: { enabled: false, autoInstall: false },
+		minSync: {
+			...(partial.minSync ?? {}),
+			enabled: true,
+			autoInstall: false,
+		},
+		jev: {
+			backend: "sllm",
+			...(partial.model !== undefined ? { sllm: { model: partial.model } } : {}),
+		},
+	};
 }
 
 function parseEmbedderFlags(flags: Record<string, string | boolean | undefined>): Record<string, unknown> | undefined {
