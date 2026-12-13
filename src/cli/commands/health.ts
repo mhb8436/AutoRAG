@@ -110,6 +110,25 @@ export interface HealthDeps {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+const LOOPBACK_HOSTS: Record<string, true> = {
+	"127.0.0.1": true,
+	localhost: true,
+	"::1": true,
+	"[::1]": true,
+};
+
+function isLoopbackBaseUrl(baseUrl: string | undefined): boolean {
+	if (baseUrl === undefined || baseUrl.trim() === "") return false;
+	try {
+		return LOOPBACK_HOSTS[new URL(baseUrl).hostname] === true;
+	} catch {
+		return false;
+	}
+}
+
+function allowsKeylessConfiguredEndpoint(model: HealthRoleReport): boolean {
+	return isLoopbackBaseUrl(model.baseUrl);
+}
 
 function sanitizeMessage(raw: string): string {
 	let out = raw.split(/\n\s+at\s/)[0] ?? raw;
@@ -272,7 +291,7 @@ export async function runHealth(ctx: CommandContext, deps: HealthDeps = {}): Pro
 	}
 
 	const model = roleReport(resolved.role);
-	if (!resolved.role.auth.present) {
+	if (!resolved.role.auth.present && !allowsKeylessConfiguredEndpoint(model)) {
 		const report: HealthReportV1 = {
 			...base,
 			ok: false,
@@ -302,11 +321,12 @@ export async function runHealth(ctx: CommandContext, deps: HealthDeps = {}): Pro
 		return 0;
 	}
 
+	const keylessLoopback = !resolved.role.auth.present && allowsKeylessConfiguredEndpoint(model);
 	const probe = await runProbe(
 		deps.probe ?? defaultProbe,
 		{
 			model: resolved.model,
-			apiKey: resolved.apiKey,
+			apiKey: resolved.apiKey ?? (keylessLoopback ? "local" : undefined),
 			providerApiKeys: resolved.providerApiKeys,
 			timeoutMs: timeout,
 			cwd: ctx.cwd,
