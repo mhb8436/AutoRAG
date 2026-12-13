@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import { evidenceChunkKey } from "../retrieval/evidence-id.ts";
 import type { CitationNumbers } from "./citation-numbers.ts";
 import { answerMarkers } from "./citations.ts";
-import { type EvidenceLedger, isRegularFile } from "./evidence-ledger.ts";
+import { type EvidenceLedger, isRegularFile, type LedgerEntry } from "./evidence-ledger.ts";
 import { findUnverifiedLineClaims, findUnverifiedPageClaims } from "./location-claims.ts";
 import type {
 	AutoRAGEmittedResult,
@@ -15,6 +15,8 @@ import type { SearchDocumentDiagnostic } from "./search-documents.ts";
 const MAX_EXCERPT_CHARS = 400;
 const MAX_CLAIM_CHARS = 280;
 const CLAIM_LOOKBACK_CHARS = 600;
+export const UNCITE_SAFETY_NET_MAX_SOURCES = 5;
+export const UNCITE_SAFETY_NET_DIAGNOSTIC_CODE = "uncited-answer-with-evidence" as const;
 
 const SENTENCE_END = /[.!?。！？]/u;
 const LEADING_LIST_MARK = /^[\s\-*•>]+/u;
@@ -224,4 +226,148 @@ export function deriveResultsFromAnswer(
 		});
 	}
 	return { details: { answer: answer.trim(), results, mapping, warnings: [] }, diagnostics };
+}
+
+function sourceTitle(source: string): string {
+	return (
+		source
+			.split(/[\\/]/u)
+			.filter((part) => part.length > 0)
+			.pop() ?? source
+	);
+}
+
+function entryToRef(entry: LedgerEntry): AutoRAGEvidenceRef {
+	return {
+		method: entry.method,
+		source: entry.source,
+		content: entry.content,
+		retrieverMix: [...entry.retrieverMix],
+		...(entry.retrievalResultId !== undefined ? { retrievalResultId: entry.retrievalResultId } : {}),
+		...(entry.chunkIndex !== undefined ? { chunkIndex: entry.chunkIndex } : {}),
+		...(entry.lineNumber !== undefined ? { lineNumber: entry.lineNumber } : {}),
+		...(entry.lineEnd !== undefined ? { lineEnd: entry.lineEnd } : {}),
+		...(entry.pageStart !== undefined ? { pageStart: entry.pageStart } : {}),
+		...(entry.pageEnd !== undefined ? { pageEnd: entry.pageEnd } : {}),
+		...(entry.startSec !== undefined ? { startSec: entry.startSec } : {}),
+		...(entry.endSec !== undefined ? { endSec: entry.endSec } : {}),
+		...(entry.mediaKind !== undefined ? { mediaKind: entry.mediaKind } : {}),
+		...(entry.section !== undefined ? { section: entry.section } : {}),
+		...(entry.parserType !== undefined ? { parserType: entry.parserType } : {}),
+		...(entry.documentType !== undefined ? { documentType: entry.documentType } : {}),
+		...(entry.documentArea !== undefined ? { documentArea: entry.documentArea } : {}),
+		...(entry.evidenceType !== undefined ? { evidenceType: entry.evidenceType } : {}),
+	};
+}
+
+function answerHasResolvableCitation(
+	text: string,
+	ledger: EvidenceLedger,
+	options: { readonly allowLocalFiles: boolean },
+): boolean {
+	const isFile = (path: string): boolean => options.allowLocalFiles && isAbsolute(path) && isRegularFile(path);
+	for (const marker of answerMarkers(text, isFile)) {
+		if (marker.kind === "number") continue;
+		const references = marker.kind === "evidence" ? marker.ids : [marker.path];
+		for (const reference of references) {
+			if (ledger.lookup(reference, options).length > 0) return true;
+		}
+	}
+	return false;
+}
+
+function orderedLedgerEntries(ledger: EvidenceLedger): LedgerEntry[] {
+	const entries = ledger.list();
+	const shown: LedgerEntry[] = [];
+	const rest: LedgerEntry[] = [];
+	for (const entry of entries) {
+		if (ledger.hasShown(entry.id)) shown.push(entry);
+		else rest.push(entry);
+	}
+	return [...shown, ...rest];
+}
+
+export function applyUncitedEvidenceSafetyNet(
+	derived: DerivedAnswer,
+	text: string,
+	ledger: EvidenceLedger,
+	options: {
+		readonly allowLocalFiles: boolean;
+		readonly numbers: CitationNumbers;
+	},
+): DerivedAnswer {
+	if (derived.details.results.length > 0) return derived;
+	if (answerHasResolvableCitation(text, ledger, options)) return derived;
+	const ordered = orderedLedgerEntries(ledger);
+	if (ordered.length === 0) return derived;
+
+	const chunksBySource = new Map<string, LedgerEntry[]>();
+	const sourceOrder: string[] = [];
+	for (const entry of ordered) {
+		const existing = chunksBySource.get(entry.source);
+		if (existing === undefined) {
+			sourceOrder.push(entry.source);
+			chunksBySource.set(entry.source, [entry]);
+			continue;
+		}
+		existing.push(entry);
+	}
+	const promotedSources = sourceOrder.slice(0, UNCITE_SAFETY_NET_MAX_SOURCES);
+	if (promotedSources.length === 0) return derived;
+
+	const results: AutoRAGEmittedResult[] = [];
+	const mapping: AutoRAGMappingEntry[] = [];
+	for (const source of promotedSources) {
+		const entries = chunksBySource.get(source);
+		if (entries === undefined || entries.length === 0) continue;
+		const refs = entries.map(entryToRef);
+		const [primary] = refs;
+		if (primary === undefined) continue;
+		const number = options.numbers.numberFor(source);
+		results.push({
+			number,
+			title: sourceTitle(source),
+			summary: "",
+			evidence: refs.map((ref) => {
+				const excerpt = (ref.content ?? "").replace(/\s+/gu, " ").trim().slice(0, MAX_EXCERPT_CHARS);
+				return {
+					excerpt,
+					...(ref.lineNumber !== undefined ? { lineNumber: ref.lineNumber } : {}),
+					...(ref.lineEnd !== undefined ? { lineEnd: ref.lineEnd } : {}),
+					...(ref.pageStart !== undefined ? { pageStart: ref.pageStart } : {}),
+					...(ref.pageEnd !== undefined ? { pageEnd: ref.pageEnd } : {}),
+					...(ref.startSec !== undefined ? { startSec: ref.startSec } : {}),
+					...(ref.endSec !== undefined ? { endSec: ref.endSec } : {}),
+					...(ref.mediaKind !== undefined ? { mediaKind: ref.mediaKind } : {}),
+					...(ref.section !== undefined ? { section: ref.section } : {}),
+				};
+			}),
+		});
+		mapping.push({
+			number,
+			source,
+			method: primary.method,
+			content: primary.content ?? "",
+			evidenceRefs: refs,
+		});
+	}
+	if (results.length === 0) return derived;
+
+	return {
+		details: {
+			answer: derived.details.answer,
+			results,
+			mapping,
+			warnings: derived.details.warnings,
+		},
+		diagnostics: [
+			...derived.diagnostics,
+			{
+				code: UNCITE_SAFETY_NET_DIAGNOSTIC_CODE,
+				severity: "warning",
+				message: `Final answer cited no EvidenceLedger ids; promoted ${results.length} retrieved source(s) into results for operators (answer text unchanged).`,
+				source: "agent",
+			},
+		],
+	};
 }

@@ -226,6 +226,10 @@ export class EvidenceLedger {
 		});
 	}
 
+	list(): readonly LedgerEntry[] {
+		return this.entries.map((entry) => ({ ...entry, retrieverMix: [...entry.retrieverMix] }));
+	}
+
 	lookup(raw: string, options: LookupEvidenceOptions): AutoRAGEvidenceRef[] {
 		const trimmed = raw.trim();
 		const ref = trimmed.startsWith("[") && trimmed.endsWith("]") ? trimmed.slice(1, -1).trim() : trimmed;

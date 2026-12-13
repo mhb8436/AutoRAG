@@ -82,6 +82,7 @@ export type SearchDocumentDiagnosticCode =
 	| "web-datasource-id-taken"
 	| "web-search-failed"
 	| "citation-without-result"
+	| "uncited-answer-with-evidence"
 	| "line-reference-unverified"
 	| "page-reference-unverified"
 	| "citation-irrelevant"
