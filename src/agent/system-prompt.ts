@@ -6,6 +6,7 @@ import {
 	ANSWER_LANGUAGE_RULE,
 	ANSWER_LEAD_RULE,
 	ANSWER_UNCERTAINTY_RULE,
+	CORPUS_GROUNDED_RULE,
 } from "./answer-guidelines.ts";
 import { CALCULATOR_PROMPT_RULE } from "./calculator-tool.ts";
 import type { DatasourceAgentSkill } from "./datasource-skill.ts";
@@ -134,11 +135,18 @@ export function buildSystemPrompt(config: SystemPromptConfig): string {
 	const discoveryLine = discoveryList
 		? `- **Local discovery**: prefer ${discoveryList} over exploratory \`bash\` / \`find\` / \`ls\` to locate local files and folders by name, and prefer the \`grep\` tool over \`bash\` \`grep\`/\`rg\` for exact content matching across documents.\n`
 		: `- **Local reading**: prefer \`read\` and \`grep\` (which use parsed mirrors for indexed documents) and reserve \`bash\` for targeted inspection or user-requested file organization.\n`;
+	const hasCorpusSearch =
+		toolAvailable(config, "search_all_documents") ||
+		toolAvailable(config, "semantic_search_local_docs") ||
+		toolAvailable(config, "grep") ||
+		config.toolNames.some((name) => name.startsWith("search_datasource_"));
+	const corpusLine = hasCorpusSearch ? `- ${CORPUS_GROUNDED_RULE}\n` : "";
 
 	sections.push(
 		`## Working Principles\n\n` +
 			guardLine +
 			`- **Truthfulness & recency**: never fabricate claims or sources. When sources conflict, treat the freshest (most recent) information as authoritative.\n` +
+			corpusLine +
 			discoveryLine +
 			parsedMirrorLine +
 			`- **Virtual datasource paths**: slash-prefixed ids like \`/kakao/...\`, \`/mailcrawl/...\`, \`/slack/...\`, \`/discord/...\`, \`/github/...\` are virtual datasource identifiers, not OS paths — never pass them to \`bash\` or \`read\`; query them with exact-match \`grep\` (\`path="/<id>"\` or \`path="/datasources"\`), their \`search_datasource_<id>\` tool, or \`search_all_documents\`.\n` +

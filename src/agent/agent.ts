@@ -130,6 +130,9 @@ import {
 	ANSWER_DELIVERABLE_DELTA_RULE,
 	ANSWER_IMAGE_DELTA_RULE,
 	ANSWER_UNCONFIRMED_FAST_RULE,
+	EXTRA_PASS_CORPUS_RULE,
+	FAST_PASS_CITATION_RULE,
+	REFINEMENT_FINAL_CITATION_RULE,
 } from "./answer-guidelines.ts";
 import { AnswerRevisionSession, type Revision, type RevisionCitations, splitClaims } from "./answer-revision.ts";
 import { ASK_USER_TOOL_NAME, resolveAskUserExtensionPath } from "./ask-user.ts";
@@ -4261,6 +4264,7 @@ export class AutoRAGAgent {
 			`Goal: provide the best complete, immediate first answer you can from this baseline (or from stable general knowledge if no records are needed).\n` +
 			`Constraints for this fast pass:\n` +
 			`- Do not call local retrieval, datasource, or file-reading tools (a verification pass will search deeper if needed).${this.fastPhaseWebHint()} ${CALCULATOR_FAST_PHASE_RULE}${this.askUserException()}\n` +
+			`- ${FAST_PASS_CITATION_RULE}\n` +
 			`- ${ANSWER_UNCONFIRMED_FAST_RULE}\n` +
 			`- End with your reply as plain text.`
 		);
@@ -4282,6 +4286,7 @@ export class AutoRAGAgent {
 			`- A reranked MinSync + datasource baseline is being prepared in parallel. Start right away with a precise \`grep\` over the parsed document mirrors (then \`read\`, \`find\`, or \`ls\` only if needed; keep it to a few calls).\n` +
 			`- The moment a tool result carries "[Baseline retrieval evidence arrived]", STOP calling tools and write your answer from everything gathered so far (your own findings plus that baseline). Never keep exploring after the baseline arrives.\n` +
 			`- If your own grep/read already settles the question with cited evidence, answer right away without waiting; a verification pass follows when needed.${this.fastPhaseWebHint()} ${CALCULATOR_FAST_PHASE_RULE}${this.askUserException()}\n` +
+			`- ${FAST_PASS_CITATION_RULE}\n` +
 			`- ${ANSWER_UNCONFIRMED_FAST_RULE}\n` +
 			`- Never mention internal search mechanics (grep, baseline arrival, stopped tools, or verification passes) in your answer.\n` +
 			`- End with your reply as plain text.`
@@ -4322,6 +4327,7 @@ export class AutoRAGAgent {
 		return (
 			`Goal: handle this request completely in this single turn (no prefetched retrieval and no follow-up turn): ${query}\n\n` +
 			`- Answer directly from stable general knowledge when that reliably settles it.\n` +
+			`- ${EXTRA_PASS_CORPUS_RULE}\n` +
 			`- Look up the user's records or current public facts with your tools whenever the answer depends on them.\n` +
 			`- For action/coding/command tasks, execute the work with your tools and end with a concise outcome report.\n` +
 			`- If a required choice belongs only to the user, ${askUser}.\n` +
@@ -4383,7 +4389,7 @@ export class AutoRAGAgent {
 				`- ${ANSWER_DELIVERABLE_DELTA_RULE}\n` +
 				`- ${ANSWER_IMAGE_DELTA_RULE}\n` +
 				`- End with ONE short line summarizing what changed (or confirming the first answer held up / remains unconfirmed) — do not restate unchanged claims or describe how you searched.`
-			: `Delivery mode (no first answer reached the user): write the complete final answer following the system prompt's Answer Guidelines.${fastAnswer !== undefined ? ` ${ANSWER_DELIVERABLE_DELTA_RULE}` : ""}`;
+			: `Delivery mode (no first answer reached the user): write the complete final answer following the system prompt's Answer Guidelines; ${REFINEMENT_FINAL_CITATION_RULE}.${fastAnswer !== undefined ? ` ${ANSWER_DELIVERABLE_DELTA_RULE}` : ""}`;
 		return (
 			`Original query: ${query}${limit}${scope}\n\n` +
 			`${firstAnswer}\n\n` +
