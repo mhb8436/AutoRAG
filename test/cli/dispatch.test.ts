@@ -60,7 +60,14 @@ describe("parseArgs", () => {
 	});
 
 	it("treats --closed-network as a boolean flag", () => {
-		const parsed = parseArgs(["init", "--closed-network", "--model-provider", "ollama", "--model-id", "qwen2.5:1.5b"]);
+		const parsed = parseArgs([
+			"init",
+			"--closed-network",
+			"--model-provider",
+			"ollama",
+			"--model-id",
+			"qwen2.5:1.5b",
+		]);
 		if ("error" in parsed) throw new Error(parsed.error);
 		expect(parsed.flags["closed-network"]).toBe(true);
 		expect(parsed.flags["model-provider"]).toBe("ollama");
